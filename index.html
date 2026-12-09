@@ -52,8 +52,20 @@ let platforms=[],busy=false;
 const $=s=>document.querySelector(s);
 function norm(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"")}
 function parseCSV(t){
+ // OGD-Dateien sind semikolon-getrennt; Kommas können in Richtungsnamen
+ // vorkommen und dürfen nicht als Spaltentrenner behandelt werden.
+ t=String(t||"").replace(/^\uFEFF/,"");
+ const first=(t.split(/\r?\n/).find(x=>x.trim())||"");
+ const delimiter=first.split(";").length>first.split(",").length?";":",";
  const rows=[];let row=[],v="",q=false;
- for(let i=0;i<t.length;i++){const c=t[i];if(c==='"'&&q&&t[i+1]==='"'){v+='"';i++}else if(c==='"')q=!q;else if(c===";"&&!q||c===","&&!q){row.push(v);v=""}else if((c==="\n"||c==="\r")&&!q){if(v||row.length) {row.push(v);rows.push(row)}row=[];v="";if(c==="\r"&&t[i+1]==="\n")i++}else v+=c}
+ for(let i=0;i<t.length;i++){
+  const c=t[i];
+  if(c==='"'&&q&&t[i+1]==='"'){v+='"';i++}
+  else if(c==='"')q=!q;
+  else if(c===delimiter&&!q){row.push(v);v=""}
+  else if((c==="\n"||c==="\r")&&!q){if(v||row.length){row.push(v);rows.push(row)}row=[];v="";if(c==="\r"&&t[i+1]==="\n")i++}
+  else v+=c;
+ }
  if(v||row.length){row.push(v);rows.push(row)}
  const headers=(rows.shift()||[]).map(x=>x.trim().replace(/^\uFEFF/,""));
  return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||"").trim()])));
