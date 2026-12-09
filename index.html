@@ -24,6 +24,32 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 .destination-card{width:min(100%,360px);background:#1b2732;border:1px solid #536474;border-radius:16px;padding:20px;box-shadow:0 12px 40px #0009}
 .destination-card h2{font-size:18px;margin:0 0 12px}.destination-card p{font-size:15px;margin:0 0 18px;color:#e5ebf0}
 .destination-card button{border:1px solid #536474;background:#263543;color:white;border-radius:999px;padding:9px 16px;font-weight:650}
+
+.tabs{display:flex;gap:6px;margin-top:12px}
+.tab{flex:1;border:1px solid #536474;background:#263543;color:#cbd6df;border-radius:9px;padding:7px 12px;font-weight:750;font-size:13px}
+.tab.active{background:#f4c542;color:#101820;border-color:#f4c542}
+.page{display:none}.page.active{display:block}
+.course{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:10px;margin:9px 0}
+.course h3{font-size:13px;margin:0 0 8px;color:#f4c542}
+.connection-row{display:grid;grid-template-columns: minmax(0,1fr) 2fr;gap:8px;align-items:stretch;margin-top:7px}
+.connection-origin{background:#111b24;border-radius:8px;padding:8px 6px;display:flex;flex-direction:column;justify-content:center;text-align:center}
+.connection-origin strong{font-size:12px}.connection-origin .clock{font-size:16px;font-weight:800;color:#fff}
+.connection-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.connection{background:#111b24;border:1px solid transparent;border-radius:8px;padding:7px 2px;text-align:center;min-width:0}
+.connection .clock{font-size:15px;font-weight:800;color:#fff;margin:0}
+.connection .delta{font-size:10px;color:var(--muted);margin-top:2px}
+.connection.good{background:#153b2a;border-color:#398d60}
+.connection.good .clock,.connection.good .delta{color:#9df0bd}
+.connection.none{font-size:11px;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.in-legend{font-size:10px;color:var(--muted);margin:0 0 8px}
+@media(max-width:600px) and (max-height:1000px){
+ .tabs{margin-top:6px}.tab{padding:5px 8px;font-size:11px}
+ .course{padding:6px;margin:5px 0}.course h3{font-size:11px;margin-bottom:4px}
+ .connection-row{gap:5px;margin-top:4px}
+ .connection-origin{padding:4px 2px}.connection-origin strong{font-size:9px}.connection-origin .clock{font-size:13px}
+ .connection{padding:4px 1px}.connection .clock{font-size:12px}.connection .delta{font-size:8px}
+ .in-legend{font-size:9px;margin-bottom:4px}
+}
 @media(min-width:560px){main{padding-top:24px}.direction{padding:15px 17px}.mins{font-size:26px}}
 /* Kompaktmodus für Smartphones: alle sechs Abfahrtsgruppen möglichst auf einen Screen. */
 @media(max-width:600px) and (max-height:1000px){
@@ -52,9 +78,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 </style>
 </head>
 <body>
-<header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 5 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
-<main id="content"></main>
-<section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section>
+<header><div class="top"><div><h1 id="page-title">Out</h1></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><nav class="tabs"><button class="tab active" id="tab-out" onclick="switchPage('out')">Out</button><button class="tab" id="tab-in" onclick="switchPage('in')">In</button></nav><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
+<main><div id="out-page" class="page active"><div id="content"></div><section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section></div><div id="in-page" class="page"><p class="in-legend">Grün markiert: 2–4 Minuten Abstand zwischen U1 und Straßenbahn. U1-Abfahrten werden an beiden Stationen live abgefragt und kursweise zugeordnet.</p><div id="in-content" class="empty">Anschlussdaten werden geladen …</div></div></main>
 <div id="destination-overlay" role="dialog" aria-modal="true" aria-labelledby="destination-title"><div class="destination-card"><h2 id="destination-title">Tatsächliches Fahrtziel</h2><p id="destination-text"></p><button type="button" onclick="closeDestination()">Schließen</button></div></div>
 <footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung jede Minute. Echtzeitdaten können kurzfristig abweichen.</footer>
 <script>
@@ -110,6 +135,13 @@ const platforms = [
  {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["326"]},
  {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["620"]}
 ];
+const IN_STOPS={u1:{id:"4117",line:"U1",towards:"Leopoldau"},u1vorgarten:{id:"4119",line:"U1",towards:"Leopoldau"},o:{id:"311",line:"O",towards:"Bruno-Marek-Allee"},twelve:{id:"649",line:"12",towards:"Bruno-Marek-Allee"}};
+function switchPage(page){
+ const isIn=page==="in";
+ $("#out-page").classList.toggle("active",!isIn);$("#in-page").classList.toggle("active",isIn);
+ $("#tab-out").classList.toggle("active",!isIn);$("#tab-in").classList.toggle("active",isIn);
+ $("#page-title").textContent=isIn?"In":"Out";
+}
 function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
 function mins(d){const c=d?.departureTime?.countdown;if(Number.isFinite(Number(c)))return Number(c);const t=timeOf(d);return t?Math.max(0,Math.round((new Date(t)-Date.now())/60000)):null}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -151,6 +183,56 @@ function renderGroup(g,lines){
  const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,5);
  return `<div class="direction"><div class="dirhead"><span class="badge ${String(g.line).endsWith("A")?"badge-bus":"badge-tram"}">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d),actual=String(line.towards||"").trim(),shortTurn=!sameDestination(actual,g.towards);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div>${shortTurn?`<button type="button" class="dest-info" data-line="${esc(g.line)}" data-target="${esc(actual||"Keine Zielangabe von der API erhalten")}" data-time="${esc(t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"")}">Ziel: ${esc(actual||"Details")}</button>`:""}</div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
 }
+function departuresForLine(lines,lineName,desired){
+ return lines.filter(l=>norm(l.name)===norm(lineName)&&(!desired||sameDestination(l.towards,desired)))
+  .flatMap(l=>{let ds=l.departures?.departure||[];if(!Array.isArray(ds))ds=[ds];return ds.map(d=>({d,line:l}))})
+  .filter(x=>timeOf(x.d)).sort((a,b)=>new Date(timeOf(a.d))-new Date(timeOf(b.d)));
+}
+function fmtTime(t){return new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"})}
+function renderConnections(list,after){
+ const base=new Date(after).getTime();
+ const next=list.filter(x=>new Date(timeOf(x.d)).getTime()>=base).slice(0,3);
+ if(!next.length)return '<div class="connection-list"><div class="connection none">Keine Daten</div></div>';
+ return '<div class="connection-list">'+next.map(x=>{
+  const t=new Date(timeOf(x.d)).getTime(),delta=Math.round((t-base)/60000),good=delta>=2&&delta<=4;
+  return `<div class="connection ${good?'good':''}"><div class="clock">${fmtTime(timeOf(x.d))}</div><div class="delta">+${delta} min</div></div>`;
+ }).join('')+'</div>';
+}
+function matchU1Courses(praterDepartures,vorgartenDepartures){
+ // Beide Steige werden live abgefragt. Derselbe Kurs wird über die zeitliche
+ // Reihenfolge und die erwartete Fahrzeit von rund zwei Minuten zugeordnet.
+ const used=new Set();let lastIndex=-1;
+ return praterDepartures.map(p=>{
+  const pt=new Date(timeOf(p.d)).getTime();let best=-1,bestScore=Infinity;
+  for(let i=lastIndex+1;i<vorgartenDepartures.length;i++){
+   if(used.has(i))continue;
+   const vt=new Date(timeOf(vorgartenDepartures[i].d)).getTime();
+   const delta=(vt-pt)/60000;
+   if(delta<0)continue;
+   const score=Math.abs(delta-2);
+   // Kleine Echtzeitabweichungen zulassen, aber keine weit entfernte Fahrt
+   // irrtümlich als denselben Kurs ausgeben.
+   if(delta<=6&&score<bestScore){best=i;bestScore=score;}
+   if(delta>6)break;
+  }
+  if(best<0)return {prater:p,vorgarten:null};
+  used.add(best);lastIndex=best;
+  return {prater:p,vorgarten:vorgartenDepartures[best]};
+ });
+}
+function renderIn(allMonitors){
+ const byId=new Map();allMonitors.forEach(m=>byId.set(String(m?.locationStop?.properties?.attributes?.rbl??""),m.lines||[]));
+ const u1=departuresForLine(byId.get(IN_STOPS.u1.id)||[],"U1","Leopoldau").slice(0,3);
+ const u1v=departuresForLine(byId.get(IN_STOPS.u1vorgarten.id)||[],"U1","Leopoldau");
+ const os=departuresForLine(byId.get(IN_STOPS.o.id)||[],"O","Bruno-Marek-Allee");
+ const twelves=departuresForLine(byId.get(IN_STOPS.twelve.id)||[],"12","Bruno-Marek-Allee");
+ if(!u1.length){$("#in-content").innerHTML='<div class="empty">Derzeit keine U1-Abfahrten Richtung Leopoldau am Praterstern verfügbar.</div>';return;}
+ const courses=matchU1Courses(u1,u1v);
+ $("#in-content").innerHTML=courses.map((course,i)=>{
+  const prater=timeOf(course.prater.d),vorgarten=course.vorgarten?timeOf(course.vorgarten.d):null;
+  return `<section class="course"><h3>${i+1}. U1-Kurs · Richtung Leopoldau</h3><div class="connection-row"><div class="connection-origin"><strong>Praterstern · U1</strong><div class="clock">${fmtTime(prater)}</div></div>${renderConnections(os,prater)}</div><div class="connection-row"><div class="connection-origin"><strong>Vorgartenstraße · U1</strong><div class="clock">${vorgarten?fmtTime(vorgarten):"Keine Zuordnung"}</div></div>${vorgarten?renderConnections(twelves,vorgarten):'<div class="connection-list"><div class="connection none">Kein passender U1-Kurs gefunden</div></div>'}</div></section>`;
+ }).join('');
+}
 function showDestination(line,target,time){
  $("#destination-title").textContent="Tatsächliches Fahrtziel · "+line;
  $("#destination-text").textContent=(target||"Keine Zielangabe von der API erhalten")+(time?" · Abfahrt "+time:"");
@@ -164,7 +246,7 @@ async function loadAll(){
  try{
   // Alle RBLs in EINER Anfrage abfragen. Das vermeidet mehrere parallele
   // Requests alle 20 Sekunden und reduziert sporadische HTTP-403-Antworten.
-  const ids=[...new Set(platforms.flatMap(p=>p.ids))];
+  const ids=[...new Set([...platforms.flatMap(p=>p.ids),...Object.values(IN_STOPS).map(x=>x.id)])];
   const u=new URL(PROXY_URL);
   ids.forEach(id=>u.searchParams.append("stopId",id));
   ["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));
@@ -188,7 +270,7 @@ async function loadAll(){
   // nachladen (insbesondere 3576 und 620), statt sie still als "keine Abfahrt"
   // darzustellen. Die Einzelabfragen erfolgen nacheinander, nicht parallel.
   const returnedIds=new Set(returned.map(m=>String(m?.locationStop?.properties?.attributes?.rbl??"")));
-  const allRequested=[...new Set(platforms.flatMap(p=>p.ids.map(String)))];
+  const allRequested=[...new Set([...platforms.flatMap(p=>p.ids.map(String)),...Object.values(IN_STOPS).map(x=>String(x.id))])];
   const missingIds=allRequested.filter(id=>!returnedIds.has(id));
   for(const id of missingIds){
    try{
@@ -215,6 +297,7 @@ async function loadAll(){
   });
   (payload?.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
   $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>{const p=platforms.find(x=>x.stop===s.name&&x.line===g.line&&x.towards===g.towards);return renderGroup(g,p?linesByGroup.get(groupKey(p))||[]:[])}).join("")}</section>`).join("");
+  renderIn(returned);
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
   const stillMissing=allRequested.filter(id=>!returnedIds.has(id));
