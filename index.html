@@ -22,7 +22,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 </style>
 </head>
 <body>
-<header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 4 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Lade Echtzeitdaten …</div></header>
+<header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 4 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
 <main id="content"></main>
 <section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section>
 <footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung alle 20 Sekunden. Echtzeitdaten können kurzfristig abweichen.</footer>
@@ -48,7 +48,7 @@ const STOPS = [
 ];
 const API="https://www.wienerlinien.at/ogd_realtime/";
 const STEIG_CSV="https://data.wien.gv.at/csv/wienerlinien-ogd-steige.csv";
-let platforms=[],busy=false;
+let busy=false;
 const $=s=>document.querySelector(s);
 function norm(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"")}
 function parseCSV(t){
@@ -84,7 +84,23 @@ const platforms = [
 function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
 function mins(d){const c=d?.departureTime?.countdown;if(Number.isFinite(Number(c)))return Number(c);const t=timeOf(d);return t?Math.max(0,Math.round((new Date(t)-Date.now())/60000)):null}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function monitor(id){const u=new URL("monitor",API);u.searchParams.set("stopId",id);["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));const r=await fetch(u);if(!r.ok)throw Error("API "+r.status);return r.json()}
+async function monitor(id){
+ const u=new URL("monitor",API);u.searchParams.set("stopId",id);
+ ["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const r=await fetch(u,{signal:controller.signal,headers:{Accept:"application/json"}});
+  if(!r.ok)throw Error("Wiener-Linien-API antwortet mit HTTP "+r.status);
+  const data=await r.json();
+  if(data?.message?.value)throw Error("Wiener-Linien-API: "+data.message.value);
+  return data;
+ }catch(e){
+  if(e.name==="AbortError")throw Error("Zeitüberschreitung beim Abruf der Wiener-Linien-API (12 Sekunden).");
+  if(e instanceof TypeError)throw Error("Browser blockiert den direkten API-Zugriff oder die Verbindung ist fehlgeschlagen (CORS/Netzwerk).");
+  throw e;
+ }finally{clearTimeout(timeout)}
+}
 function extractLines(json){return (json?.data?.monitors||[]).flatMap(m=>m.lines||[])}
 function renderGroup(g,lines){
  const matches=lines.filter(l=>norm(l.name)===norm(g.line)&&(norm(l.towards).includes(norm(g.towards))||norm(g.towards).includes(norm(l.towards))));
