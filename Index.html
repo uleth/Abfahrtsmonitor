@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101820">
+<title>Wiener Linien · Abfahrten</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#1b2732;--muted:#9aabb9;--line:#31414e;--accent:#f4c542;--green:#73d6a0;--red:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7f9;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:24px 18px 16px;position:sticky;top:0;background:rgba(16,24,32,.96);backdrop-filter:blur(12px);z-index:2;border-bottom:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{font-size:21px;margin:0;font-weight:750;letter-spacing:-.4px}.sub{color:var(--muted);font-size:12px;margin-top:5px}
+#refresh{border:1px solid #536474;background:#263543;color:white;border-radius:999px;padding:9px 13px;font-weight:650}
+main{max-width:680px;margin:auto;padding:16px 14px 40px}.station{margin:18px 0 24px}.station h2{font-size:18px;margin:0 0 10px;letter-spacing:-.2px}
+.direction{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin:9px 0}
+.dirhead{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}.badge{background:#e5b92e;color:#17212a;border-radius:7px;min-width:36px;text-align:center;padding:4px 7px;font-size:13px;font-weight:850}
+.departures{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:12px}.dep{background:#111b24;border-radius:10px;padding:9px 4px;text-align:center;min-width:0}.mins{font-size:23px;font-weight:800;letter-spacing:-.8px;font-variant-numeric:tabular-nums}.unit{font-size:10px;color:var(--muted);display:block;margin-top:-1px}.clock{font-size:12px;color:#d4dde4;margin-top:4px}.empty{color:var(--muted);font-size:13px;padding:12px 2px}
+#alerts{background:#241f1d;border:1px solid #58433b;border-radius:14px;padding:14px;margin-top:25px}#alerts h2{font-size:17px;margin:0 0 8px}.alert{border-top:1px solid #58433b;padding:10px 0;font-size:13px}.alert strong{color:#ffd27b}.none{color:var(--green);font-size:13px}
+footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30px}
+#status{font-size:11px;color:var(--muted);margin-top:8px}.error{color:var(--red)}
+@media(min-width:560px){main{padding-top:24px}.direction{padding:15px 17px}.mins{font-size:26px}}
+</style>
+</head>
+<body>
+<header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 4 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Lade Echtzeitdaten …</div></header>
+<main id="content"></main>
+<section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section>
+<footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung alle 20 Sekunden. Echtzeitdaten können kurzfristig abweichen.</footer>
+<script>
+/*
+  Haltepunkte werden anhand der Stationsnamen aus dem offiziellen Wiener-Linien-
+  Open-Data-Steigedatensatz aufgelöst. Die CSV-Datei enthält RBL_NUMMER sowie
+  Linien- und Richtungsinformationen.
+*/
+const STOPS = [
+ {name:"Bruno-Marek-Allee", groups:[
+  {line:"O",towards:"Raxstraße"},
+  {line:"12",towards:"Hillerstraße"},
+  {line:"12",towards:"Josefstädter Straße"}
+ ]},
+ {name:"Rebhanngasse",groups:[
+  {line:"2",towards:"Friedrich-Engels-Platz"},
+  {line:"2",towards:"Dornbach"}
+ ]},
+ {name:"Holubstraße",groups:[
+  {line:"11A",towards:"Bhf Heiligenstadt"}
+ ]}
+];
+const API="https://www.wienerlinien.at/ogd_realtime/";
+const STEIG_CSV="https://data.wien.gv.at/csv/wienerlinien-ogd-steige.csv";
+let platforms=[],busy=false;
+const $=s=>document.querySelector(s);
+function norm(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"")}
+function parseCSV(t){
+ const rows=[];let row=[],v="",q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];if(c==='"'&&q&&t[i+1]==='"'){v+='"';i++}else if(c==='"')q=!q;else if(c===";"&&!q||c===","&&!q){row.push(v);v=""}else if((c==="\n"||c==="\r")&&!q){if(v||row.length) {row.push(v);rows.push(row)}row=[];v="";if(c==="\r"&&t[i+1]==="\n")i++}else v+=c}
+ if(v||row.length){row.push(v);rows.push(row)}
+ const headers=(rows.shift()||[]).map(x=>x.trim().replace(/^\uFEFF/,""));
+ return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||"").trim()])));
+}
+async function csvFile(name){
+ const urls=[
+  "https://data.wien.gv.at/csv/wienerlinien-ogd-"+name+".csv",
+  "https://www.data.wien.gv.at/csv/wienerlinien-ogd-"+name+".csv"
+ ];
+ let last;
+ for(const url of urls){try{const r=await fetch(url,{cache:"no-store"});if(r.ok)return parseCSV(await r.text());last=Error("HTTP "+r.status)}catch(e){last=e}}
+ throw last||Error("CSV nicht erreichbar");
+}
+async function resolvePlatforms(){
+ const [stops,lines,steige]=await Promise.all([
+  csvFile("haltestellen"),csvFile("linien"),csvFile("steige")
+ ]);
+ const val=(o,...keys)=>{for(const k of keys){if(o[k]!=null)return o[k];const f=Object.keys(o).find(x=>norm(x)===norm(k));if(f)return o[f]}return ""};
+ const stopById=new Map(stops.map(x=>[val(x,"HALTESTELLEN_ID"),x]));
+ const lineById=new Map(lines.map(x=>[val(x,"LINIEN_ID"),x]));
+ const found=[];
+ for(const stop of STOPS){
+  const stopIds=new Set(stops.filter(x=>norm(val(x,"NAME"))===norm(stop.name)).map(x=>val(x,"HALTESTELLEN_ID")));
+  for(const g of stop.groups){
+   const ids=steige.filter(x=>stopIds.has(val(x,"FK_HALTESTELLEN_ID")) &&
+     norm(val(lineById.get(val(x,"FK_LINIEN_ID"))||{},"BEZEICHNUNG"))===norm(g.line))
+     .map(x=>val(x,"RBL_NUMMER")).filter(Boolean);
+   found.push({stop:stop.name,...g,ids:[...new Set(ids)]});
+  }
+ }
+ if(found.some(x=>!x.ids.length))throw Error("Mindestens ein Steig konnte nicht zugeordnet werden. Die offiziellen CSV-Dateien enthalten möglicherweise geänderte Haltestellen- oder Linienbezeichnungen.");
+ return found;
+}
+function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
+function mins(d){const c=d?.departureTime?.countdown;if(Number.isFinite(Number(c)))return Number(c);const t=timeOf(d);return t?Math.max(0,Math.round((new Date(t)-Date.now())/60000)):null}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function monitor(id){const u=new URL("monitor",API);u.searchParams.set("stopId",id);["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));const r=await fetch(u);if(!r.ok)throw Error("API "+r.status);return r.json()}
+function extractLines(json){return (json?.data?.monitors||[]).flatMap(m=>m.lines||[])}
+function renderGroup(g,lines){
+ const matches=lines.filter(l=>norm(l.name)===norm(g.line)&&(norm(l.towards).includes(norm(g.towards))||norm(g.towards).includes(norm(l.towards))));
+ const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,4);
+ return `<div class="direction"><div class="dirhead"><span class="badge">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><span class="unit">${m===0?"":m==null?"min":"min"}</span><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div></div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
+}
+async function loadAll(){
+ if(busy)return;busy=true;$("#status").textContent="Aktualisiere …";
+ try{
+  if(!platforms.length)platforms=await resolvePlatforms();
+  const ids=[...new Set(platforms.flatMap(p=>p.ids))];
+  const results=await Promise.all(ids.map(async id=>[id,await monitor(id)]));
+  const byId=new Map(results), linesByStop=new Map(), allAlerts=new Map();
+  platforms.forEach(p=>{const lines=[];p.ids.forEach(id=>{const j=byId.get(id);if(j){lines.push(...extractLines(j));(j.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name,x))}});linesByStop.set(p.stop,[...(linesByStop.get(p.stop)||[]),...lines])});
+  $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
+  const alerts=[...allAlerts.values()];
+  $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
+  $("#status").textContent="Zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+ }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden. Prüfe deine Internetverbindung oder öffne die Datei über einen lokalen Webserver, falls dein Browser lokale CORS-Anfragen blockiert.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
+ finally{busy=false}
+}
+loadAll();setInterval(loadAll,20000);
+</script>
+</body></html>
