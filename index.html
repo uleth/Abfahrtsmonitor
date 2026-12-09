@@ -115,27 +115,49 @@ function renderGroup(g,lines){
 async function loadAll(){
  if(busy)return;busy=true;$("#status").textContent="Aktualisiere Echtzeitdaten …";
  try{
+  // Alle RBLs in EINER Anfrage abfragen. Das vermeidet mehrere parallele
+  // Requests alle 20 Sekunden und reduziert sporadische HTTP-403-Antworten.
   const ids=[...new Set(platforms.flatMap(p=>p.ids))];
-  const results=await Promise.all(ids.map(async id=>[id,await monitor(id)]));
-  const byId=new Map(results), linesByStop=new Map(), allAlerts=new Map();
-  const idsByStop=new Map();
-  platforms.forEach(p=>{if(!idsByStop.has(p.stop))idsByStop.set(p.stop,new Set());p.ids.forEach(id=>idsByStop.get(p.stop).add(id))});
-  idsByStop.forEach((stopIds,stop)=>{
+  const u=new URL(PROXY_URL);
+  ids.forEach(id=>u.searchParams.append("stopId",id));
+  ["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  let payload;
+  try{
+   const response=await fetch(u,{signal:controller.signal,headers:{Accept:"application/json"}});
+   if(!response.ok)throw Error("Wiener-Linien-API antwortet mit HTTP "+response.status);
+   payload=await response.json();
+  }finally{clearTimeout(timeout)}
+  if(payload?.message && (
+    (payload.message.messageCode!=null && Number(payload.message.messageCode)!==1) ||
+    (payload.message.value && String(payload.message.value).toUpperCase()!=="OK")
+  )) throw Error("Wiener-Linien-API: "+(payload.message.value||"Unbekannter API-Fehler"));
+  const linesByStop=new Map(), allAlerts=new Map();
+  const requestedByStop=new Map();
+  platforms.forEach(p=>{
+   if(!requestedByStop.has(p.stop))requestedByStop.set(p.stop,new Set());
+   p.ids.forEach(id=>requestedByStop.get(p.stop).add(String(id)));
+  });
+  const returned=(payload?.data?.monitors||[]);
+  for(const stop of STOPS.map(x=>x.name)){
+   const idsForStop=requestedByStop.get(stop)||new Set();
    const lines=[];
-   stopIds.forEach(id=>{
-    const j=byId.get(id);
-    if(j){
-     lines.push(...extractLines(j));
-     (j.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name,x));
-    }
+   returned.forEach(m=>{
+    const rbl=String(m?.locationStop?.properties?.attributes?.rbl??"");
+    if(idsForStop.has(rbl)) lines.push(...(m.lines||[]));
+    (m?.lines||[]).forEach(line=>{
+     (line?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
+    });
    });
    linesByStop.set(stop,lines);
-  });
+  }
+  (payload?.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
   $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
   $("#status").textContent="Echtzeitdaten · zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
- }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden: '+esc(e.message)+'.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
+ }catch(e){if(e.name==="AbortError")e=new Error("Zeitüberschreitung beim Abruf (15 Sekunden). Bitte erneut versuchen.");$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden: '+esc(e.message)+'.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
  finally{busy=false}
 }
 loadAll();setInterval(loadAll,20000);
