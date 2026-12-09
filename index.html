@@ -70,33 +70,39 @@ function parseCSV(t){
  const headers=(rows.shift()||[]).map(x=>x.trim().replace(/^\uFEFF/,""));
  return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||"").trim()])));
 }
-async function csvFile(name){
- const urls=[
-  "https://data.wien.gv.at/csv/wienerlinien-ogd-"+name+".csv",
-  "https://www.data.wien.gv.at/csv/wienerlinien-ogd-"+name+".csv"
- ];
- let last;
- for(const url of urls){try{const r=await fetch(url,{cache:"no-store"});if(r.ok)return parseCSV(await r.text());last=Error("HTTP "+r.status)}catch(e){last=e}}
- throw last||Error("CSV nicht erreichbar");
-}
 async function resolvePlatforms(){
- const [stops,lines,steige]=await Promise.all([
-  csvFile("haltestellen"),csvFile("linien"),csvFile("steige")
- ]);
- const val=(o,...keys)=>{for(const k of keys){if(o[k]!=null)return o[k];const f=Object.keys(o).find(x=>norm(x)===norm(k));if(f)return o[f]}return ""};
- const stopById=new Map(stops.map(x=>[val(x,"HALTESTELLEN_ID"),x]));
- const lineById=new Map(lines.map(x=>[val(x,"LINIEN_ID"),x]));
+ // Die offizielle Wiener-Linien-Datei "haltepunkte" enthält genau die
+ // benötigten Felder StopID und StopText. StopID ist die RBL-Nummer
+ // für den /monitor-Endpunkt. Ein Haltestellenname kann mehrere Steige haben.
+ const urls=[
+  "https://www.wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-haltepunkte.csv",
+  "https://wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-haltepunkte.csv"
+ ];
+ let rows=null,lastError=null;
+ for(const url of urls){
+  try{
+   const r=await fetch(url,{cache:"no-store"});
+   if(!r.ok)throw Error("CSV HTTP "+r.status);
+   rows=parseCSV(await r.text());
+   if(rows.length)break;
+  }catch(e){lastError=e}
+ }
+ if(!rows||!rows.length)throw Error("Die offizielle Haltepunkte-CSV konnte nicht geladen werden. "+(lastError?.message||""));
+ const val=(o,key)=>{
+  if(o[key]!=null)return o[key];
+  const found=Object.keys(o).find(k=>norm(k)===norm(key));
+  return found?o[found]:"";
+ };
  const found=[];
  for(const stop of STOPS){
-  const stopIds=new Set(stops.filter(x=>norm(val(x,"NAME"))===norm(stop.name)).map(x=>val(x,"HALTESTELLEN_ID")));
-  for(const g of stop.groups){
-   const ids=steige.filter(x=>stopIds.has(val(x,"FK_HALTESTELLEN_ID")) &&
-     norm(val(lineById.get(val(x,"FK_LINIEN_ID"))||{},"BEZEICHNUNG"))===norm(g.line))
-     .map(x=>val(x,"RBL_NUMMER")).filter(Boolean);
-   found.push({stop:stop.name,...g,ids:[...new Set(ids)]});
-  }
+  const ids=[...new Set(rows
+   .filter(o=>norm(val(o,"StopText"))===norm(stop.name))
+   .map(o=>val(o,"StopID"))
+   .filter(Boolean))];
+  for(const g of stop.groups)found.push({stop:stop.name,...g,ids});
  }
- if(found.some(x=>!x.ids.length))throw Error("Mindestens ein Steig konnte nicht zugeordnet werden. Die offiziellen CSV-Dateien enthalten möglicherweise geänderte Haltestellen- oder Linienbezeichnungen.");
+ const missing=[...new Set(found.filter(x=>!x.ids.length).map(x=>x.stop))];
+ if(missing.length)throw Error("Keine RBL-Haltepunkte gefunden für: "+missing.join(", ")+".");
  return found;
 }
 function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
@@ -116,7 +122,19 @@ async function loadAll(){
   const ids=[...new Set(platforms.flatMap(p=>p.ids))];
   const results=await Promise.all(ids.map(async id=>[id,await monitor(id)]));
   const byId=new Map(results), linesByStop=new Map(), allAlerts=new Map();
-  platforms.forEach(p=>{const lines=[];p.ids.forEach(id=>{const j=byId.get(id);if(j){lines.push(...extractLines(j));(j.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name,x))}});linesByStop.set(p.stop,[...(linesByStop.get(p.stop)||[]),...lines])});
+  const idsByStop=new Map();
+  platforms.forEach(p=>{if(!idsByStop.has(p.stop))idsByStop.set(p.stop,new Set());p.ids.forEach(id=>idsByStop.get(p.stop).add(id))});
+  idsByStop.forEach((stopIds,stop)=>{
+   const lines=[];
+   stopIds.forEach(id=>{
+    const j=byId.get(id);
+    if(j){
+     lines.push(...extractLines(j));
+     (j.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name,x));
+    }
+   });
+   linesByStop.set(stop,lines);
+  });
   $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
