@@ -28,9 +28,9 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 <footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung alle 20 Sekunden. Echtzeitdaten können kurzfristig abweichen.</footer>
 <script>
 /*
-  Haltepunkte werden anhand der Stationsnamen aus dem offiziellen Wiener-Linien-
-  Open-Data-Steigedatensatz aufgelöst. Die CSV-Datei enthält RBL_NUMMER sowie
-  Linien- und Richtungsinformationen.
+  RBL-Zuordnungen aus den vom Nutzer bereitgestellten offiziellen Wiener-Linien-
+  CSV-Dateien (Steige, Linien, Haltestellen). Die Echtzeitabfrage läuft über
+  den persönlichen Cloudflare Worker.
 */
 const STOPS = [
  {name:"Bruno-Marek-Allee", groups:[
@@ -43,10 +43,11 @@ const STOPS = [
   {line:"2",towards:"Dornbach"}
  ]},
  {name:"Holubstraße",groups:[
-  {line:"11A",towards:"Bhf Heiligenstadt"}
+  {line:"11A",towards:"Bhf Heiligenstadt"},
+  {line:"11A",towards:"Friedrich-Engels-Platz"}
  ]}
 ];
-const API="https://www.wienerlinien.at/ogd_realtime/";
+const PROXY_URL="https://wienerlinien-proxy.ulrich-leth.workers.dev/";
 const STEIG_CSV="https://data.wien.gv.at/csv/wienerlinien-ogd-steige.csv";
 let busy=false;
 const $=s=>document.querySelector(s);
@@ -70,22 +71,21 @@ function parseCSV(t){
  const headers=(rows.shift()||[]).map(x=>x.trim().replace(/^\uFEFF/,""));
  return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||"").trim()])));
 }
-// Fest hinterlegte Haltepunkte (RBL/Stop-Codes), keine CSV-Abfrage mehr.
-// Die Nummern stammen aus dem veröffentlichten Haltestellenverzeichnis
-// und müssen anhand der API-Antworten im Livebetrieb verifiziert werden.
+// Fest hinterlegte RBL-Nummern aus den bereitgestellten OGD-CSV-Dateien.
 const platforms = [
- {stop:"Bruno-Marek-Allee",line:"O",towards:"Raxstraße",ids:["3446","3576"]},
- {stop:"Bruno-Marek-Allee",line:"12",towards:"Hillerstraße",ids:["3446","3576"]},
- {stop:"Bruno-Marek-Allee",line:"12",towards:"Josefstädter Straße",ids:["3446","3576"]},
+ {stop:"Bruno-Marek-Allee",line:"O",towards:"Raxstraße",ids:["3447"]},
+ {stop:"Bruno-Marek-Allee",line:"12",towards:"Hillerstraße",ids:["3446"]},
+ {stop:"Bruno-Marek-Allee",line:"12",towards:"Josefstädter Straße",ids:["3446"]},
  {stop:"Rebhanngasse",line:"2",towards:"Friedrich-Engels-Platz",ids:["315"]},
- {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["315"]},
- {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["595"]}
+ {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["326"]},
+ {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["620"]},
+ {stop:"Holubstraße",line:"11A",towards:"Friedrich-Engels-Platz",ids:["595"]}
 ];
 function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
 function mins(d){const c=d?.departureTime?.countdown;if(Number.isFinite(Number(c)))return Number(c);const t=timeOf(d);return t?Math.max(0,Math.round((new Date(t)-Date.now())/60000)):null}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function monitor(id){
- const u=new URL("monitor",API);u.searchParams.set("stopId",id);
+ const u=new URL(PROXY_URL);u.searchParams.set("stopId",id);
  ["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),12000);
