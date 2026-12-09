@@ -224,8 +224,8 @@ function renderIn(allMonitors){
  const byId=new Map();allMonitors.forEach(m=>byId.set(String(m?.locationStop?.properties?.attributes?.rbl??""),m.lines||[]));
  const u1=departuresForLine(byId.get(IN_STOPS.u1.id)||[],"U1","Leopoldau").slice(0,3);
  const u1v=departuresForLine(byId.get(IN_STOPS.u1vorgarten.id)||[],"U1","Leopoldau");
- const os=departuresForLine(byId.get(IN_STOPS.o.id)||[],"O","Bruno-Marek-Allee");
- const twelves=departuresForLine(byId.get(IN_STOPS.twelve.id)||[],"12","Bruno-Marek-Allee");
+ const os=departuresForLine(byId.get(IN_STOPS.o.id)||[],"O",null);
+ const twelves=departuresForLine(byId.get(IN_STOPS.twelve.id)||[],"12",null);
  if(!u1.length){$("#in-content").innerHTML='<div class="empty">Derzeit keine U1-Abfahrten Richtung Leopoldau am Praterstern verfügbar.</div>';return;}
  const courses=matchU1Courses(u1,u1v);
  $("#in-content").innerHTML=courses.map((course,i)=>{
