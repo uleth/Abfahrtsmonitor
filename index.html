@@ -19,6 +19,30 @@ main{max-width:680px;margin:auto;padding:16px 14px 40px}.station{margin:18px 0 2
 footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30px}
 #status{font-size:11px;color:var(--muted);margin-top:8px}.error{color:var(--red)}
 @media(min-width:560px){main{padding-top:24px}.direction{padding:15px 17px}.mins{font-size:26px}}
+/* Kompaktmodus für Smartphones: alle sieben Richtungen möglichst auf einen Screen. */
+@media(max-width:600px) and (max-height:1000px){
+ body{font-size:12px;line-height:1.2}
+ header{padding:8px 10px 6px}
+ h1{font-size:17px}.sub{font-size:10px;margin-top:2px}
+ #refresh{padding:6px 9px;font-size:11px}
+ #status{font-size:9px;margin-top:4px}
+ main{padding:5px 8px 4px}
+ .station{margin:5px 0 7px}
+ .station h2{font-size:13px;margin:0 0 3px}
+ .direction{padding:4px 6px;margin:3px 0;border-radius:8px}
+ .dirhead{gap:5px;font-size:11px}
+ .badge{min-width:25px;padding:2px 4px;border-radius:5px;font-size:10px}
+ .departures{gap:4px;margin-top:4px}
+ .dep{padding:3px 2px;border-radius:6px}
+ .mins{font-size:16px;letter-spacing:-.3px}
+ .unit{font-size:8px}.clock{font-size:9px;margin-top:1px}
+ .empty{font-size:10px;padding:3px 1px}
+ #alerts{padding:6px 9px;margin:7px 8px 4px!important;border-radius:9px}
+ #alerts h2{font-size:12px;margin:0 0 2px}
+ .alert{padding:3px 0;font-size:10px}.none{font-size:10px}
+ footer{font-size:8px;padding:4px 8px 5px}
+}
+
 </style>
 </head>
 <body>
@@ -114,8 +138,13 @@ function directionKey(s){
 function renderGroup(g,lines){
  const wanted=directionKey(g.towards);
  const matches=lines.filter(l=>{
+  if(norm(l.name)!==norm(g.line))return false;
+  // Bei 11A wird die Richtung durch die offizielle RBL-Steigzuordnung
+  // (620 = H, 595 = R) bestimmt. Die API-Zieltexte nennen Zwischenziele
+  // wie Elderschplatz/Stadion U und entsprechen nicht dem gewünschten Endpunkt.
+  if(g.line==="11A")return true;
   const actual=directionKey(l.towards);
-  return norm(l.name)===norm(g.line) && (actual.includes(wanted)||wanted.includes(actual));
+  return actual.includes(wanted)||wanted.includes(actual);
  });
  const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,4);
  return `<div class="direction"><div class="dirhead"><span class="badge">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><span class="unit">${m===0?"":m==null?"min":"min"}</span><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div></div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
@@ -141,12 +170,8 @@ async function loadAll(){
     (payload.message.messageCode!=null && Number(payload.message.messageCode)!==1) ||
     (payload.message.value && String(payload.message.value).toUpperCase()!=="OK")
   )) throw Error("Wiener-Linien-API: "+(payload.message.value||"Unbekannter API-Fehler"));
-  const linesByStop=new Map(), allAlerts=new Map();
-  const requestedByStop=new Map();
-  platforms.forEach(p=>{
-   if(!requestedByStop.has(p.stop))requestedByStop.set(p.stop,new Set());
-   p.ids.forEach(id=>requestedByStop.get(p.stop).add(String(id)));
-  });
+  const linesByGroup=new Map(), allAlerts=new Map();
+  const groupKey=p=>p.stop+"|"+p.line+"|"+p.towards;
   let returned=(payload?.data?.monitors||[]);
   // Manche Wiener-Linien-API-Antworten liefern bei mehreren stopId-Parametern
   // nicht alle angeforderten Steige. Fehlende Steige deshalb gezielt einzeln
@@ -166,20 +191,20 @@ async function loadAll(){
     console.warn("Einzelabfrage für RBL "+id+" fehlgeschlagen:",err);
    }
   }
-  for(const stop of STOPS.map(x=>x.name)){
-   const idsForStop=requestedByStop.get(stop)||new Set();
+  platforms.forEach(p=>{
+   const wantedIds=new Set(p.ids.map(String));
    const lines=[];
    returned.forEach(m=>{
     const rbl=String(m?.locationStop?.properties?.attributes?.rbl??"");
-    if(idsForStop.has(rbl)) lines.push(...(m.lines||[]));
+    if(wantedIds.has(rbl))lines.push(...(m.lines||[]));
     (m?.lines||[]).forEach(line=>{
      (line?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
     });
    });
-   linesByStop.set(stop,lines);
-  }
+   linesByGroup.set(groupKey(p),lines);
+  });
   (payload?.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
-  $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
+  $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>{const p=platforms.find(x=>x.stop===s.name&&x.line===g.line&&x.towards===g.towards);return renderGroup(g,p?linesByGroup.get(groupKey(p))||[]:[])}).join("")}</section>`).join("");
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
   const stillMissing=allRequested.filter(id=>!returnedIds.has(id));
