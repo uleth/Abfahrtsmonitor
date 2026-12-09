@@ -18,6 +18,12 @@ main{max-width:680px;margin:auto;padding:16px 14px 40px}.station{margin:18px 0 2
 #alerts{background:#241f1d;border:1px solid #58433b;border-radius:14px;padding:14px;margin-top:25px}#alerts h2{font-size:17px;margin:0 0 8px}.alert{border-top:1px solid #58433b;padding:10px 0;font-size:13px}.alert strong{color:#ffd27b}.none{color:var(--green);font-size:13px}
 footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30px}
 #status{font-size:11px;color:var(--muted);margin-top:8px}.error{color:var(--red)}
+.dest-info{display:block;margin:4px auto 0;padding:2px 5px;border:1px solid #8a7040;border-radius:5px;background:#3a3020;color:#ffd27b;font:inherit;font-size:10px;line-height:1.2;max-width:100%;cursor:pointer;white-space:normal}
+#destination-overlay{display:none;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.72);align-items:center;justify-content:center;padding:20px}
+#destination-overlay.open{display:flex}
+.destination-card{width:min(100%,360px);background:#1b2732;border:1px solid #536474;border-radius:16px;padding:20px;box-shadow:0 12px 40px #0009}
+.destination-card h2{font-size:18px;margin:0 0 12px}.destination-card p{font-size:15px;margin:0 0 18px;color:#e5ebf0}
+.destination-card button{border:1px solid #536474;background:#263543;color:white;border-radius:999px;padding:9px 16px;font-weight:650}
 @media(min-width:560px){main{padding-top:24px}.direction{padding:15px 17px}.mins{font-size:26px}}
 /* Kompaktmodus für Smartphones: alle sieben Richtungen möglichst auf einen Screen. */
 @media(max-width:600px) and (max-height:1000px){
@@ -49,6 +55,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 <header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 4 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
 <main id="content"></main>
 <section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section>
+<div id="destination-overlay" role="dialog" aria-modal="true" aria-labelledby="destination-title"><div class="destination-card"><h2 id="destination-title">Tatsächliches Fahrtziel</h2><p id="destination-text"></p><button type="button" onclick="closeDestination()">Schließen</button></div></div>
 <footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung jede Minute. Echtzeitdaten können kurzfristig abweichen.</footer>
 <script>
 /*
@@ -135,20 +142,25 @@ function directionKey(s){
  // "Bhf Heiligenstadt" wird von der API teils nur als "Heiligenstadt" geliefert.
  return norm(s).replace(/^bhf/,"").replace(/^bahnhof/,"");
 }
-function renderGroup(g,lines){
- const wanted=directionKey(g.towards);
- const matches=lines.filter(l=>{
-  if(norm(l.name)!==norm(g.line))return false;
-  // Bei 11A wird die Richtung durch die offizielle RBL-Steigzuordnung
-  // (620 = H, 595 = R) bestimmt. Die API-Zieltexte nennen Zwischenziele
-  // wie Elderschplatz/Stadion U und entsprechen nicht dem gewünschten Endpunkt.
-  if(g.line==="11A")return true;
-  const actual=directionKey(l.towards);
-  return actual.includes(wanted)||wanted.includes(actual);
- });
- const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,4);
- return `<div class="direction"><div class="dirhead"><span class="badge ${String(g.line).endsWith("A")?"badge-bus":"badge-tram"}">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div></div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
+function sameDestination(actual,wanted){
+ const a=directionKey(actual),w=directionKey(wanted);
+ return !!a && (a===w || a.includes(w) || w.includes(a));
 }
+function renderGroup(g,lines){
+ // Die RBL-Nummer identifiziert bereits den Steig und damit die Fahrtrichtung.
+ // Nicht nach dem Endziel filtern: Kurzführungen haben oft ein anderes Ziel.
+ const matches=lines.filter(l=>norm(l.name)===norm(g.line));
+ const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,4);
+ return `<div class="direction"><div class="dirhead"><span class="badge ${String(g.line).endsWith("A")?"badge-bus":"badge-tram"}">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d),actual=String(line.towards||"").trim(),shortTurn=!sameDestination(actual,g.towards);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div>${shortTurn?`<button type="button" class="dest-info" data-line="${esc(g.line)}" data-target="${esc(actual||"Keine Zielangabe von der API erhalten")}" data-time="${esc(t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"")}">Ziel: ${esc(actual||"Details")}</button>`:""}</div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
+}
+function showDestination(line,target,time){
+ $("#destination-title").textContent="Tatsächliches Fahrtziel · "+line;
+ $("#destination-text").textContent=(target||"Keine Zielangabe von der API erhalten")+(time?" · Abfahrt "+time:"");
+ $("#destination-overlay").classList.add("open");
+}
+function closeDestination(){$("#destination-overlay").classList.remove("open")}
+$("#content").addEventListener("click",e=>{const b=e.target.closest(".dest-info");if(b)showDestination(b.dataset.line,b.dataset.target,b.dataset.time)});
+$("#destination-overlay").addEventListener("click",e=>{if(e.target.id==="destination-overlay")closeDestination()});
 async function loadAll(){
  if(busy)return;busy=true;$("#status").textContent="Aktualisiere Echtzeitdaten …";
  try{
