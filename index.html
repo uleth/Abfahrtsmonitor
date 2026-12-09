@@ -25,7 +25,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 <header><div class="top"><div><h1>Wiener Linien</h1><div class="sub">Dein Abfahrtsmonitor · nächste 4 Abfahrten</div></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
 <main id="content"></main>
 <section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section>
-<footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung alle 20 Sekunden. Echtzeitdaten können kurzfristig abweichen.</footer>
+<footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung jede Minute. Echtzeitdaten können kurzfristig abweichen.</footer>
 <script>
 /*
   RBL-Zuordnungen aus den vom Nutzer bereitgestellten offiziellen Wiener-Linien-
@@ -147,7 +147,25 @@ async function loadAll(){
    if(!requestedByStop.has(p.stop))requestedByStop.set(p.stop,new Set());
    p.ids.forEach(id=>requestedByStop.get(p.stop).add(String(id)));
   });
-  const returned=(payload?.data?.monitors||[]);
+  let returned=(payload?.data?.monitors||[]);
+  // Manche Wiener-Linien-API-Antworten liefern bei mehreren stopId-Parametern
+  // nicht alle angeforderten Steige. Fehlende Steige deshalb gezielt einzeln
+  // nachladen (insbesondere 3576 und 620), statt sie still als "keine Abfahrt"
+  // darzustellen. Die Einzelabfragen erfolgen nacheinander, nicht parallel.
+  const returnedIds=new Set(returned.map(m=>String(m?.locationStop?.properties?.attributes?.rbl??"")));
+  const allRequested=[...new Set(platforms.flatMap(p=>p.ids.map(String)))];
+  const missingIds=allRequested.filter(id=>!returnedIds.has(id));
+  for(const id of missingIds){
+   try{
+    const extra=await monitor(id);
+    const extraMonitors=extra?.data?.monitors||[];
+    returned.push(...extraMonitors);
+    extraMonitors.forEach(m=>returnedIds.add(String(m?.locationStop?.properties?.attributes?.rbl??"")));
+    (extra?.data?.trafficInfos||[]).filter(x=>x.status!=="resolved").forEach(x=>allAlerts.set(x.name||x.title,x));
+   }catch(err){
+    console.warn("Einzelabfrage für RBL "+id+" fehlgeschlagen:",err);
+   }
+  }
   for(const stop of STOPS.map(x=>x.name)){
    const idsForStop=requestedByStop.get(stop)||new Set();
    const lines=[];
@@ -164,10 +182,11 @@ async function loadAll(){
   $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
-  $("#status").textContent="Echtzeitdaten · zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  const stillMissing=allRequested.filter(id=>!returnedIds.has(id));
+  $("#status").textContent="Echtzeitdaten · zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"})+(stillMissing.length?" · nicht geladene Steige: "+stillMissing.join(", "):"");
  }catch(e){if(e.name==="AbortError")e=new Error("Zeitüberschreitung beim Abruf (15 Sekunden). Bitte erneut versuchen.");$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden: '+esc(e.message)+'.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
  finally{busy=false}
 }
-loadAll();setInterval(loadAll,20000);
+loadAll();setInterval(loadAll,60000);
 </script>
 </body></html>
