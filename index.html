@@ -75,7 +75,7 @@ function parseCSV(t){
 const platforms = [
  {stop:"Bruno-Marek-Allee",line:"O",towards:"Raxstraße",ids:["3447"]},
  {stop:"Bruno-Marek-Allee",line:"12",towards:"Hillerstraße",ids:["3446"]},
- {stop:"Bruno-Marek-Allee",line:"12",towards:"Josefstädter Straße",ids:["3446"]},
+ {stop:"Bruno-Marek-Allee",line:"12",towards:"Josefstädter Straße",ids:["3576"]},
  {stop:"Rebhanngasse",line:"2",towards:"Friedrich-Engels-Platz",ids:["315"]},
  {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["326"]},
  {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["620"]},
@@ -107,8 +107,16 @@ async function monitor(id){
  }finally{clearTimeout(timeout)}
 }
 function extractLines(json){return (json?.data?.monitors||[]).flatMap(m=>m.lines||[])}
+function directionKey(s){
+ // "Bhf Heiligenstadt" wird von der API teils nur als "Heiligenstadt" geliefert.
+ return norm(s).replace(/^bhf/,"").replace(/^bahnhof/,"");
+}
 function renderGroup(g,lines){
- const matches=lines.filter(l=>norm(l.name)===norm(g.line)&&(norm(l.towards).includes(norm(g.towards))||norm(g.towards).includes(norm(l.towards))));
+ const wanted=directionKey(g.towards);
+ const matches=lines.filter(l=>{
+  const actual=directionKey(l.towards);
+  return norm(l.name)===norm(g.line) && (actual.includes(wanted)||wanted.includes(actual));
+ });
  const deps=matches.flatMap(l=>{let d=l.departures?.departure||[];if(!Array.isArray(d))d=[d];return d.map(x=>({d:x,line:l}))}).sort((a,b)=>(mins(a.d)??999)-(mins(b.d)??999)).slice(0,4);
  return `<div class="direction"><div class="dirhead"><span class="badge">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><span class="unit">${m===0?"":m==null?"min":"min"}</span><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div></div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
 }
