@@ -93,7 +93,12 @@ async function monitor(id){
   const r=await fetch(u,{signal:controller.signal,headers:{Accept:"application/json"}});
   if(!r.ok)throw Error("Wiener-Linien-API antwortet mit HTTP "+r.status);
   const data=await r.json();
-  if(data?.message?.value)throw Error("Wiener-Linien-API: "+data.message.value);
+  // Wiener Linien liefert bei erfolgreicher Abfrage ebenfalls message.value="OK".
+  // Nur echte API-Fehler (messageCode ungleich 1 bzw. value ungleich OK) behandeln.
+  if(data?.message && (
+    (data.message.messageCode != null && Number(data.message.messageCode) !== 1) ||
+    (data.message.value && String(data.message.value).toUpperCase() !== "OK")
+  )) throw Error("Wiener-Linien-API: "+(data.message.value||"Unbekannter API-Fehler"));
   return data;
  }catch(e){
   if(e.name==="AbortError")throw Error("Zeitüberschreitung beim Abruf der Wiener-Linien-API (12 Sekunden).");
@@ -130,7 +135,7 @@ async function loadAll(){
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
   $("#status").textContent="Echtzeitdaten · zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
- }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden. Möglicherweise blockiert der Browser den direkten API-Zugriff (CORS) oder die Haltepunktnummern müssen korrigiert werden.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
+ }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden: '+esc(e.message)+'.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
  finally{busy=false}
 }
 loadAll();setInterval(loadAll,20000);
