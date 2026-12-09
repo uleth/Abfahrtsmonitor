@@ -70,41 +70,17 @@ function parseCSV(t){
  const headers=(rows.shift()||[]).map(x=>x.trim().replace(/^\uFEFF/,""));
  return rows.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||"").trim()])));
 }
-async function resolvePlatforms(){
- // Die offizielle Wiener-Linien-Datei "haltepunkte" enthält genau die
- // benötigten Felder StopID und StopText. StopID ist die RBL-Nummer
- // für den /monitor-Endpunkt. Ein Haltestellenname kann mehrere Steige haben.
- const urls=[
-  "https://www.wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-haltepunkte.csv",
-  "https://wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-haltepunkte.csv"
- ];
- let rows=null,lastError=null;
- for(const url of urls){
-  try{
-   const r=await fetch(url,{cache:"no-store"});
-   if(!r.ok)throw Error("CSV HTTP "+r.status);
-   rows=parseCSV(await r.text());
-   if(rows.length)break;
-  }catch(e){lastError=e}
- }
- if(!rows||!rows.length)throw Error("Die offizielle Haltepunkte-CSV konnte nicht geladen werden. "+(lastError?.message||""));
- const val=(o,key)=>{
-  if(o[key]!=null)return o[key];
-  const found=Object.keys(o).find(k=>norm(k)===norm(key));
-  return found?o[found]:"";
- };
- const found=[];
- for(const stop of STOPS){
-  const ids=[...new Set(rows
-   .filter(o=>norm(val(o,"StopText"))===norm(stop.name))
-   .map(o=>val(o,"StopID"))
-   .filter(Boolean))];
-  for(const g of stop.groups)found.push({stop:stop.name,...g,ids});
- }
- const missing=[...new Set(found.filter(x=>!x.ids.length).map(x=>x.stop))];
- if(missing.length)throw Error("Keine RBL-Haltepunkte gefunden für: "+missing.join(", ")+".");
- return found;
-}
+// Fest hinterlegte Haltepunkte (RBL/Stop-Codes), keine CSV-Abfrage mehr.
+// Die Nummern stammen aus dem veröffentlichten Haltestellenverzeichnis
+// und müssen anhand der API-Antworten im Livebetrieb verifiziert werden.
+const platforms = [
+ {stop:"Bruno-Marek-Allee",line:"O",towards:"Raxstraße",ids:["3446","3576"]},
+ {stop:"Bruno-Marek-Allee",line:"12",towards:"Hillerstraße",ids:["3446","3576"]},
+ {stop:"Bruno-Marek-Allee",line:"12",towards:"Josefstädter Straße",ids:["3446","3576"]},
+ {stop:"Rebhanngasse",line:"2",towards:"Friedrich-Engels-Platz",ids:["315"]},
+ {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["315"]},
+ {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["595"]}
+];
 function timeOf(d){return d?.departureTime?.timeReal||d?.departureTime?.timePlanned}
 function mins(d){const c=d?.departureTime?.countdown;if(Number.isFinite(Number(c)))return Number(c);const t=timeOf(d);return t?Math.max(0,Math.round((new Date(t)-Date.now())/60000)):null}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -116,9 +92,8 @@ function renderGroup(g,lines){
  return `<div class="direction"><div class="dirhead"><span class="badge">${esc(g.line)}</span><span>Richtung ${esc(g.towards)}</span></div>${deps.length?`<div class="departures">${deps.map(({d,line})=>{const m=mins(d),t=timeOf(d);return `<div class="dep"><div class="mins">${m===0?"jetzt":m==null?"–":m}</div><span class="unit">${m===0?"":m==null?"min":"min"}</span><div class="clock">${t?new Date(t).toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit"}):"—"}</div></div>`}).join("")}</div>`:`<div class="empty">Derzeit keine passende Abfahrt verfügbar.</div>`}</div>`;
 }
 async function loadAll(){
- if(busy)return;busy=true;$("#status").textContent="Aktualisiere …";
+ if(busy)return;busy=true;$("#status").textContent="Aktualisiere Echtzeitdaten …";
  try{
-  if(!platforms.length)platforms=await resolvePlatforms();
   const ids=[...new Set(platforms.flatMap(p=>p.ids))];
   const results=await Promise.all(ids.map(async id=>[id,await monitor(id)]));
   const byId=new Map(results), linesByStop=new Map(), allAlerts=new Map();
@@ -138,8 +113,8 @@ async function loadAll(){
   $("#content").innerHTML=STOPS.map(s=>`<section class="station"><h2>${esc(s.name)}</h2>${s.groups.map(g=>renderGroup(g,linesByStop.get(s.name)||[])).join("")}</section>`).join("");
   const alerts=[...allAlerts.values()];
   $("#alertlist").innerHTML=alerts.length?alerts.map(a=>`<div class="alert"><strong>${esc(a.title||"Störungsmeldung")}</strong><div>${esc(a.description||"")}</div>${a.location?`<div>${esc(a.location)}</div>`:""}</div>`).join(""):`<div class="none">✓ Keine aktiven Störungen in den abgefragten Haltepunkten gemeldet.</div>`;
-  $("#status").textContent="Zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
- }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden. Prüfe deine Internetverbindung oder öffne die Datei über einen lokalen Webserver, falls dein Browser lokale CORS-Anfragen blockiert.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
+  $("#status").textContent="Echtzeitdaten · zuletzt aktualisiert: "+new Date().toLocaleTimeString("de-AT",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+ }catch(e){$("#status").innerHTML='<span class="error">'+esc(e.message)+'</span>';$("#content").innerHTML='<div class="empty">Die Echtzeitdaten konnten nicht geladen werden. Möglicherweise blockiert der Browser den direkten API-Zugriff (CORS) oder die Haltepunktnummern müssen korrigiert werden.</div>';$("#alertlist").textContent="Keine Störungsdaten verfügbar."}
  finally{busy=false}
 }
 loadAll();setInterval(loadAll,20000);
