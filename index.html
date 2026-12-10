@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#101820">
 <title>Wiener Linien · Abfahrten</title>
 <style>
-:root{color-scheme:dark;--bg:#101820;--panel:#1b2732;--muted:#9aabb9;--line:#31414e;--accent:#f4c542;--green:#73d6a0;--red:#ff7777}
+:root{color-scheme:dark;--bg:#101820;--panel:#1b2732;--muted:#9aabb9;--line:#31414e;--accent:#f4c542;--green:#73d6a0;--orange:#ffb347;--red:#ff7777}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7f9;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 header{padding:24px 18px 16px;position:sticky;top:0;background:rgba(16,24,32,.96);backdrop-filter:blur(12px);z-index:2;border-bottom:1px solid var(--line)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{font-size:21px;margin:0;font-weight:750;letter-spacing:-.4px}.sub{color:var(--muted);font-size:12px;margin-top:5px}
@@ -40,6 +40,8 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 .connection .delta{font-size:10px;color:var(--muted);margin-top:2px}
 .connection.good{background:#153b2a;border-color:#398d60}
 .connection.good .clock,.connection.good .delta{color:#9df0bd}
+.connection.tight{background:#49351b;border-color:#b87926}
+.connection.tight .clock,.connection.tight .delta{color:#ffd08a}
 .connection.none{font-size:11px;color:var(--muted);display:flex;align-items:center;justify-content:center}
 .in-legend{font-size:10px;color:var(--muted);margin:0 0 8px}
 @media(max-width:600px) and (max-height:1000px){
@@ -79,7 +81,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;padding:12px 18px 30p
 </head>
 <body>
 <header><div class="top"><div><h1 id="page-title">Out</h1></div><button id="refresh" onclick="loadAll()">↻ Aktualisieren</button></div><nav class="tabs"><button class="tab active" id="tab-out" onclick="switchPage('out')">Out</button><button class="tab" id="tab-in" onclick="switchPage('in')">In</button></nav><div id="status">Starte Abfrage der Wiener-Linien-API …</div></header>
-<main><div id="out-page" class="page active"><div id="content"></div><section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section></div><div id="in-page" class="page"><p class="in-legend">Grün markiert: 2–4 Minuten Abstand zwischen U1 und Straßenbahn. U1-Abfahrten werden an beiden Stationen live abgefragt und kursweise zugeordnet.</p><div id="in-content" class="empty">Anschlussdaten werden geladen …</div></div></main>
+<main><div id="out-page" class="page active"><div id="content"></div><section id="alerts" style="max-width:652px;margin:0 auto 20px"><h2>⚠ Störungen & Hinweise</h2><div id="alertlist" class="empty">Störungsinformationen werden geladen …</div></section></div><div id="in-page" class="page"><p class="in-legend">Orange markiert: 0–1 Minuten Abstand (sehr knapp). Grün markiert: 2–4 Minuten Abstand zwischen U1 und Straßenbahn. U1-Abfahrten werden an beiden Stationen live abgefragt und kursweise zugeordnet.</p><div id="in-content" class="empty">Anschlussdaten werden geladen …</div></div></main>
 <div id="destination-overlay" role="dialog" aria-modal="true" aria-labelledby="destination-title"><div class="destination-card"><h2 id="destination-title">Tatsächliches Fahrtziel</h2><p id="destination-text"></p><button type="button" onclick="closeDestination()">Schließen</button></div></div>
 <footer>Datenquelle: Wiener Linien Open Data · CC BY 4.0<br>Automatische Aktualisierung jede Minute. Echtzeitdaten können kurzfristig abweichen.</footer>
 <script>
@@ -194,8 +196,8 @@ function renderConnections(list,after){
  const next=list.filter(x=>new Date(timeOf(x.d)).getTime()>=base).slice(0,3);
  if(!next.length)return '<div class="connection-list"><div class="connection none">Keine Daten</div></div>';
  return '<div class="connection-list">'+next.map(x=>{
-  const t=new Date(timeOf(x.d)).getTime(),delta=Math.round((t-base)/60000),good=delta>=2&&delta<=4;
-  return `<div class="connection ${good?'good':''}"><div class="clock">${fmtTime(timeOf(x.d))}</div><div class="delta">+${delta} min</div></div>`;
+  const t=new Date(timeOf(x.d)).getTime(),delta=Math.round((t-base)/60000),good=delta>=2&&delta<=4,tight=delta>=0&&delta<=1;
+  return `<div class="connection ${good?'good':tight?'tight':''}"><div class="clock">${fmtTime(timeOf(x.d))}</div><div class="delta">+${delta} min</div></div>`;
  }).join('')+'</div>';
 }
 function matchU1Courses(praterDepartures,vorgartenDepartures){
