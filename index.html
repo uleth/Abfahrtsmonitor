@@ -137,7 +137,7 @@ const platforms = [
  {stop:"Rebhanngasse",line:"2",towards:"Dornbach",ids:["326"]},
  {stop:"Holubstraße",line:"11A",towards:"Bhf Heiligenstadt",ids:["620"]}
 ];
-const IN_STOPS={u1:{id:"4117",line:"U1",towards:"Leopoldau"},u1vorgarten:{id:"4119",line:"U1",towards:"Leopoldau"},o:{id:"311",line:"O",towards:"Bruno-Marek-Allee"},twelve:{id:"3574",line:"12",towards:"Bruno-Marek-Allee"}};
+const IN_STOPS={u1:{id:"4117",line:"U1",towards:"Leopoldau"},u1vorgarten:{id:"4119",line:"U1",towards:"Leopoldau"},o:{ids:["311","3450"],line:"O",towards:"Bruno-Marek-Allee"},twelve:{id:"3574",line:"12",towards:"Bruno-Marek-Allee"}};
 function switchPage(page){
  const isIn=page==="in";
  $("#out-page").classList.toggle("active",!isIn);$("#in-page").classList.toggle("active",isIn);
@@ -226,7 +226,7 @@ function renderIn(allMonitors){
  const byId=new Map();allMonitors.forEach(m=>byId.set(String(m?.locationStop?.properties?.attributes?.rbl??""),m.lines||[]));
  const u1=departuresForLine(byId.get(IN_STOPS.u1.id)||[],"U1","Leopoldau").slice(0,5);
  const u1v=departuresForLine(byId.get(IN_STOPS.u1vorgarten.id)||[],"U1","Leopoldau");
- const os=departuresForLine(byId.get(IN_STOPS.o.id)||[],"O",null);
+ const os=departuresForLine((IN_STOPS.o.ids||[IN_STOPS.o.id]).flatMap(id=>byId.get(String(id))||[]),"O",null);
  const twelves=departuresForLine(byId.get(IN_STOPS.twelve.id)||[],"12",null);
  if(!u1.length){$("#in-content").innerHTML='<div class="empty">Derzeit keine U1-Abfahrten Richtung Leopoldau am Praterstern verfügbar.</div>';return;}
  const courses=matchU1Courses(u1,u1v);
@@ -248,7 +248,7 @@ async function loadAll(){
  try{
   // Alle RBLs in EINER Anfrage abfragen. Das vermeidet mehrere parallele
   // Requests alle 20 Sekunden und reduziert sporadische HTTP-403-Antworten.
-  const ids=[...new Set([...platforms.flatMap(p=>p.ids),...Object.values(IN_STOPS).map(x=>x.id)])];
+  const ids=[...new Set([...platforms.flatMap(p=>p.ids),...Object.values(IN_STOPS).flatMap(x=>x.ids||[x.id])])];
   const u=new URL(PROXY_URL);
   ids.forEach(id=>u.searchParams.append("stopId",id));
   ["stoerungkurz","stoerunglang"].forEach(x=>u.searchParams.append("activateTrafficInfo",x));
@@ -272,7 +272,7 @@ async function loadAll(){
   // nachladen (insbesondere 3576 und 620), statt sie still als "keine Abfahrt"
   // darzustellen. Die Einzelabfragen erfolgen nacheinander, nicht parallel.
   const returnedIds=new Set(returned.map(m=>String(m?.locationStop?.properties?.attributes?.rbl??"")));
-  const allRequested=[...new Set([...platforms.flatMap(p=>p.ids.map(String)),...Object.values(IN_STOPS).map(x=>String(x.id))])];
+  const allRequested=[...new Set([...platforms.flatMap(p=>p.ids.map(String)),...Object.values(IN_STOPS).flatMap(x=>(x.ids||[x.id]).map(String))])];
   const missingIds=allRequested.filter(id=>!returnedIds.has(id));
   for(const id of missingIds){
    try{
