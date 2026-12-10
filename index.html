@@ -222,7 +222,7 @@ function matchU1Courses(praterDepartures,vorgartenDepartures){
 }
 function renderIn(allMonitors){
  const byId=new Map();allMonitors.forEach(m=>byId.set(String(m?.locationStop?.properties?.attributes?.rbl??""),m.lines||[]));
- const u1=departuresForLine(byId.get(IN_STOPS.u1.id)||[],"U1","Leopoldau").slice(0,3);
+ const u1=departuresForLine(byId.get(IN_STOPS.u1.id)||[],"U1","Leopoldau").slice(0,5);
  const u1v=departuresForLine(byId.get(IN_STOPS.u1vorgarten.id)||[],"U1","Leopoldau");
  const os=departuresForLine(byId.get(IN_STOPS.o.id)||[],"O",null);
  const twelves=departuresForLine(byId.get(IN_STOPS.twelve.id)||[],"12",null);
